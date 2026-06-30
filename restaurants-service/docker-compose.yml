@@ -1,0 +1,39 @@
+version: '3.8'
+
+services:
+  mongodb:
+    image: mongo:6
+    container_name: restaurant-mongodb
+    ports:
+      - "27017:27017"
+    environment:
+      MONGO_INITDB_DATABASE: restaurant_db
+    volumes:
+      - mongodb_data:/data/db
+    networks:
+      - restaurant-network
+
+  restaurant-service:
+    build: .
+    container_name: restaurant-service
+    ports:
+      - "3001:3001"
+    # Load environment variables from .env file
+    env_file:
+      - .env
+    environment:
+      # Override MONGODB_URI to use Docker service name
+      - MONGODB_URI=mongodb://mongodb:27017/restaurant_db
+      - NODE_ENV=development
+    depends_on:
+      - mongodb
+    networks:
+      - restaurant-network
+    command: npm run dev
+
+volumes:
+  mongodb_data:
+
+networks:
+  restaurant-network:
+    driver: bridge

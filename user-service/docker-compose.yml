@@ -1,0 +1,45 @@
+version: '3.8'
+
+services:
+  mongodb:
+    image: mongo:6
+    container_name: user-mongodb
+    ports:
+      - "27017:27017"
+    environment:
+      MONGO_INITDB_DATABASE: user_db
+    volumes:
+      - mongodb_data:/data/db
+    networks:
+      - user-network
+    healthcheck:
+      test: echo 'db.runCommand("ping").ok' | mongosh localhost:27017/test --quiet
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  user-service:
+    build: .
+    container_name: user-service
+    ports:
+      - "3001:3001"
+    # Load environment variables from .env file
+    env_file:
+      - .env
+    environment:
+      # Override MONGODB_URI to use Docker service name
+      - MONGODB_URI=mongodb://mongodb:27017/user_db
+      - NODE_ENV=development
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    networks:
+      - user-network
+    command: npm run dev
+
+volumes:
+  mongodb_data:
+
+networks:
+  user-network:
+    driver: bridge
