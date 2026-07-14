@@ -1,1 +1,3 @@
 /db
+/api-gateway/node_modules
+/api-gateway/logs

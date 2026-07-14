@@ -19,7 +19,7 @@ RUN addgroup -g 1001 -S nodejs && \
 USER nodejs
 
 # Expose port
-EXPOSE 3002
+EXPOSE 5003
 
 # Start the application
 CMD ["node", "index.js"]

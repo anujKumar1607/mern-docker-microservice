@@ -1,65 +1,117 @@
 const express = require('express');
-const dotenv = require('dotenv');
 const cors = require('cors');
-const connectDB = require('./config/database');
-const errorHandler = require('./middleware/errorHandler');
-const { connectToRabbitMQ } = require('./producers/restaurantProducers');
+const dotenv = require('dotenv');
+const restaurantRoutes = require('./routes/restaurantRoutes.js');
+const database = require('./config/database.js');
 
-// Load env vars
 dotenv.config();
 
-// Connect to database
-connectDB();
-//connectToRabbitMQ();
-
-// Route files
-const restaurantRoutes = require('./routes/restaurantRoutes');
-
 const app = express();
+const PORT = process.env.PORT || 5003;
 
-// Body parser
-app.use(express.json());
-
-// Enable CORS
+// Middleware
 app.use(cors({
-  origin: process.env.ALLOWED_ORIGINS?.split(',') || '*',
+  origin: process.env.CORS_ORIGIN || '*',
   credentials: true
 }));
+app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
 
-// Mount routers
-app.use(`${process.env.API_PREFIX}/restaurants`, restaurantRoutes);
+// Logging middleware
+app.use((req, res, next) => {
+  console.log(`📝 ${req.method} ${req.url}`);
+  next();
+});
 
-// Health check endpoint
+// Routes
+app.use('/api', restaurantRoutes);
+
+// Health check
 app.get('/health', (req, res) => {
-  res.status(200).json({
-    success: true,
-    message: 'Restaurant Service is running',
+  res.json({
+    status: 'healthy',
+    service: 'restaurant-service',
+    database: database.isConnectedToDb() ? 'connected' : 'disconnected',
     timestamp: new Date().toISOString()
   });
 });
 
-// Error handler middleware
-app.use(errorHandler);
-
-const PORT = process.env.PORT || 3002;
-
-const server = app.listen(PORT, () => {
-  console.log(`✅ Restaurant Service running on port ${PORT}`);
-  console.log(`📚 API Documentation:`);
-  console.log(`   GET  ${process.env.API_PREFIX}/restaurants`);
-  console.log(`   POST ${process.env.API_PREFIX}/restaurants`);
-  console.log(`   GET  ${process.env.API_PREFIX}/restaurants/:id`);
-  console.log(`   PUT  ${process.env.API_PREFIX}/restaurants/:id`);
-  console.log(`   DEL  ${process.env.API_PREFIX}/restaurants/:id`);
-  console.log(`   GET  ${process.env.API_PREFIX}/restaurants/search?query=`);
-  console.log(`   POST ${process.env.API_PREFIX}/restaurants/:id/image`);
+// Root endpoint
+app.get('/', (req, res) => {
+  res.json({
+    service: 'Restaurant Service',
+    version: '1.0.0',
+    endpoints: {
+      restaurants: {
+        create: 'POST /api/restaurants',
+        list: 'GET /api/restaurants',
+        get: 'GET /api/restaurants/:id',
+        update: 'PUT /api/restaurants/:id',
+        delete: 'DELETE /api/restaurants/:id'
+      },
+      branches: {
+        create: 'POST /api/restaurants/:restaurantId/branches',
+        list: 'GET /api/restaurants/:restaurantId/branches',
+        get: 'GET /api/branches/:id',
+        update: 'PUT /api/branches/:id',
+        delete: 'DELETE /api/branches/:id',
+        promote: 'PUT /api/branches/:id/promote'
+      },
+      staff: {
+        create: 'POST /api/branches/:branchId/staff',
+        list: 'GET /api/branches/:branchId/staff',
+        update: 'PUT /api/staff/:id',
+        delete: 'DELETE /api/staff/:id'
+      }
+    }
+  });
 });
 
-// Handle unhandled promise rejections
-process.on('unhandledRejection', (err, promise) => {
-  console.log(`❌ Unhandled Rejection: ${err.message}`);
-  // Close server & exit process
-  server.close(() => process.exit(1));
+// Error handling middleware
+app.use((err, req, res, next) => {
+  console.error('❌ Error:', err.stack);
+  res.status(500).json({
+    success: false,
+    message: 'Internal server error',
+    error: process.env.NODE_ENV === 'development' ? err.message : undefined
+  });
 });
 
-module.exports = app;
+// 404 handler
+app.use((req, res) => {
+  res.status(404).json({
+    success: false,
+    message: `Route not found: ${req.method} ${req.url}`
+  });
+});
+
+// Start server
+const startServer = async () => {
+  try {
+    await database.connect();
+    
+    app.listen(PORT, () => {
+      console.log(`🚀 Restaurant service running on port ${PORT}`);
+      console.log(`📍 API URL: http://localhost:${PORT}`);
+      console.log(`📊 Health check: http://localhost:${PORT}/health`);
+    });
+  } catch (error) {
+    console.error('❌ Failed to start server:', error);
+    process.exit(1);
+  }
+};
+
+// Graceful shutdown
+process.on('SIGINT', async () => {
+  console.log('\n🛑 Shutting down gracefully...');
+  await database.disconnect();
+  process.exit(0);
+});
+
+process.on('SIGTERM', async () => {
+  console.log('\n🛑 Shutting down gracefully...');
+  await database.disconnect();
+  process.exit(0);
+});
+
+startServer();

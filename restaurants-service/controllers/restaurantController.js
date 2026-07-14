@@ -1,278 +1,724 @@
-const Restaurant = require('../models/Restaurant');
-const asyncHandler = require('../middleware/asyncHandler');
-const { publishRestaurantCreated, publishRestaurantDeleted } = require('../producers/restaurantProducers');
+const Restaurant = require('../models/Restaurant.js');
+const Branch = require('../models/Branch.js');
+const Staff = require('../models/Staff.js');
+const axios = require('axios');
 
-// @desc    Get all restaurants
-// @route   GET /api/v1/restaurants
-// @access  Public
-const getRestaurants = asyncHandler(async (req, res, next) => {
-  // Filtering
-  const filter = {};
-  if (req.query.name) {
-    filter.name = { $regex: req.query.name, $options: 'i' };
-  }
-  if (req.query.location) {
-    filter.location = { $regex: req.query.location, $options: 'i' };
-  }
-  if (req.query.priceTier) {
-    filter.priceTier = req.query.priceTier;
-  }
-  if (req.query.cuisineType) {
-    filter.cuisineType = { $in: req.query.cuisineType.split(',') };
-  }
-  if (req.query.isActive !== undefined) {
-    filter.isActive = req.query.isActive === 'true';
-  }
+// ==================== RESTAURANT CRUD ====================
 
-  // Sorting
-  const sortBy = req.query.sortBy || 'createdAt';
-  const sortOrder = req.query.sortOrder === 'asc' ? 1 : -1;
-  const sort = { [sortBy]: sortOrder };
-
-  // Pagination
-  const page = parseInt(req.query.page, 10) || 1;
-  const limit = parseInt(req.query.limit, 10) || 10;
-  const skip = (page - 1) * limit;
-
-  // Execute query
-  const [restaurants, total] = await Promise.all([
-    Restaurant.find(filter)
-      .sort(sort)
-      .skip(skip)
-      .limit(limit),
-     //.populate('branches'),
-    Restaurant.countDocuments(filter)
-  ]);
-
-  // Pagination result
-  const pagination = {
-    page,
-    limit,
-    total,
-    pages: Math.ceil(total / limit)
-  };
-
-  if (page * limit < total) {
-    pagination.next = page + 1;
-  }
-  if (skip > 0) {
-    pagination.prev = page - 1;
-  }
-
-  res.status(200).json({
-    success: true,
-    count: restaurants.length,
-    pagination,
-    data: restaurants
-  });
-});
-
-// @desc    Get single restaurant
-// @route   GET /api/v1/restaurants/:id
-// @access  Public
-const getRestaurant = asyncHandler(async (req, res, next) => {
-  const restaurant = await Restaurant.findById(req.params.id).populate('branches');
-
-  if (!restaurant) {
-    return res.status(404).json({
-      success: false,
-      error: 'Restaurant not found'
-    });
-  }
-
-  res.status(200).json({
-    success: true,
-    data: restaurant
-  });
-});
-
-// @desc    Create new restaurant
-// @route   POST /api/v1/restaurants
-// @access  Private (will add auth later)
-const createRestaurant = asyncHandler(async (req, res, next) => {
-  // Publish restaurant created event and wait for user creation
-  // const userResponse = await publishRestaurantCreated({
-  //   name: req.body.name,
-  //   email: req.body.contactEmail,
-  //   phone: req.body.contactPhone,
-  //   pass: "12345678",
-  //   role: "owner"
-  // });
-
-  // Check if user creation was successful
-  // if (!userResponse || !userResponse.success) {
-  //   return res.status(400).json({
-  //     success: false,
-  //     error: userResponse?.error || 'Failed to create owner user'
-  //   });
-  // }
-
-  // Create restaurant only after user is created
-  let restaurant;
+// Create Restaurant with Master Branch
+const createRestaurant = async (req, res) => {
   try {
-    restaurant = await Restaurant.create({
-      ...req.body,
-      //ownerId: userResponse.userId // Associate restaurant with created user
-    });
-  } catch (restaurantError) {
-    // If restaurant creation fails, delete the user that was created
-    console.error('Restaurant creation failed, cleaning up user:', restaurantError);
-    
-    // try {
-    //   await publishRestaurantDeleted({
-    //     email: req.body.contactEmail,
-    //     hardDelete: true // Hard delete the user since restaurant creation failed
-    //   });
-    //   console.log('User cleanup completed after restaurant creation failure');
-    // } catch (deleteError) {
-    //   console.error('Failed to cleanup user after restaurant creation failure:', deleteError);
-    // }
-    
-    // Return error response
-    return res.status(500).json({
-      success: false,
-      error: 'Failed to create restaurant, user has been cleaned up',
-      details: restaurantError.message
-    });
-  }
+    const {
+      name,
+      email,
+      phone,
+      address,
+      city,
+      state,
+      country,
+      zipCode,
+      coordinates,
+      settings,
+      masterAdminData
+    } = req.body;
 
-  res.status(201).json({
-    success: true,
-    data: restaurant,
-    message: 'Restaurant and owner user created successfully'
-  });
-});
-
-// @desc    Update restaurant
-// @route   PUT /api/v1/restaurants/:id
-// @access  Private
-const updateRestaurant = asyncHandler(async (req, res, next) => {
-  let restaurant = await Restaurant.findById(req.params.id);
-
-  if (!restaurant) {
-    return res.status(404).json({
-      success: false,
-      error: 'Restaurant not found'
-    });
-  }
-
-  restaurant = await Restaurant.findByIdAndUpdate(
-    req.params.id,
-    req.body,
-    {
-      new: true,
-      runValidators: true
+    // Check if restaurant exists
+    const existingRestaurant = await Restaurant.findOne({ email });
+    if (existingRestaurant) {
+      return res.status(400).json({ 
+        success: false,
+        message: 'Restaurant already exists' 
+      });
     }
-  );
 
-  res.status(200).json({
-    success: true,
-    data: restaurant
-  });
-});
+    // Create restaurant
+    const restaurant = new Restaurant({
+      name,
+      email,
+      phone,
+      address,
+      city,
+      state,
+      country,
+      zipCode,
+      coordinates,
+      settings,
+      status: 'active'
+    });
 
-// @desc    Delete restaurant
-// @route   DELETE /api/v1/restaurants/:id
-// @access  Private
-const deleteRestaurant = asyncHandler(async (req, res, next) => {
-  const restaurant = await Restaurant.findById(req.params.id);
+    await restaurant.save();
 
-  if (!restaurant) {
-    return res.status(404).json({
+    // Create master branch
+    const masterBranch = new Branch({
+      restaurantId: restaurant._id,
+      name: `${name} - Main Branch`,
+      address,
+      city,
+      state,
+      country,
+      zipCode,
+      phone,
+      email,
+      coordinates,
+      isMaster: true,
+      status: 'active'
+    });
+
+    await masterBranch.save();
+
+    // Update restaurant with master branch ID
+    restaurant.masterBranchId = masterBranch._id;
+    await restaurant.save();
+
+    // Create master admin user in user service
+    let masterAdmin = null;
+    if (masterAdminData) {
+      try {
+        const userResponse = await axios.post(`${process.env.USER_SERVICE_URL}/api/auth/register`, {
+          email: masterAdminData.email,
+          password: masterAdminData.password,
+          name: masterAdminData.name,
+          phone: masterAdminData.phone,
+          role: 'restaurant_admin',
+          type: 'restaurant_admin',
+          restaurantId: restaurant._id.toString(),
+          branchId: masterBranch._id.toString()
+        });
+
+        if (userResponse.data.success) {
+          masterAdmin = userResponse.data.user;
+          
+          // Update restaurant with master admin ID
+          restaurant.masterAdminId = masterAdmin._id;
+          await restaurant.save();
+        }
+      } catch (userError) {
+        console.error('Error creating master admin:', userError.message);
+      }
+    }
+
+    // Create master branch admin
+    if (masterAdminData && masterAdminData.branchAdminData) {
+      try {
+        const branchAdminResponse = await axios.post(`${process.env.USER_SERVICE_URL}/api/auth/register`, {
+          email: masterAdminData.branchAdminData.email,
+          password: masterAdminData.branchAdminData.password,
+          name: masterAdminData.branchAdminData.name,
+          phone: masterAdminData.branchAdminData.phone,
+          role: 'branch_admin',
+          type: 'branch_admin',
+          restaurantId: restaurant._id.toString(),
+          branchId: masterBranch._id.toString()
+        });
+
+        if (branchAdminResponse.data.success) {
+          // Update master branch with admin ID
+          masterBranch.adminId = branchAdminResponse.data.user._id;
+          await masterBranch.save();
+        }
+      } catch (branchAdminError) {
+        console.error('Error creating branch admin:', branchAdminError.message);
+      }
+    }
+
+    // Get complete restaurant data
+    const restaurantData = await Restaurant.findById(restaurant._id)
+      .populate('masterBranchId');
+
+    res.status(201).json({
+      success: true,
+      message: 'Restaurant created successfully with master branch',
+      data: {
+        restaurant: restaurantData,
+        masterBranch,
+        masterAdmin
+      }
+    });
+  } catch (error) {
+    console.error('Create restaurant error:', error);
+    res.status(500).json({ 
       success: false,
-      error: 'Restaurant not found'
+      message: error.message || 'Internal server error' 
     });
   }
+};
 
-  // Soft delete (set isActive to false)
-  if (req.query.hardDelete !== 'true') {
-    restaurant.isActive = false;
+// Get all restaurants
+const getRestaurants = async (req, res) => {
+  try {
+    const { status, search } = req.query;
+    
+    let query = {};
+    if (status) query.status = status;
+    if (search) {
+      query.$or = [
+        { name: { $regex: search, $options: 'i' } },
+        { email: { $regex: search, $options: 'i' } }
+      ];
+    }
+    
+    const restaurants = await Restaurant.find(query)
+      .populate('masterBranchId')
+      .populate('masterAdminId', 'name email phone')
+      .sort({ createdAt: -1 });
+    
+    res.json({
+      success: true,
+      data: restaurants
+    });
+  } catch (error) {
+    console.error('Get restaurants error:', error);
+    res.status(500).json({ 
+      success: false,
+      message: 'Internal server error' 
+    });
+  }
+};
+
+// Get restaurant by ID
+const getRestaurantById = async (req, res) => {
+  try {
+    const { id } = req.params;
+    
+    const restaurant = await Restaurant.findById(id)
+      .populate('masterBranchId')
+      .populate('masterAdminId', 'name email phone');
+    
+    if (!restaurant) {
+      return res.status(404).json({ 
+        success: false,
+        message: 'Restaurant not found' 
+      });
+    }
+    
+    // Get all branches
+    const branches = await Branch.find({ restaurantId: id })
+      .populate('adminId', 'name email phone');
+    
+    // Get all staff
+    const staff = await Staff.find({ restaurantId: id });
+    
+    res.json({
+      success: true,
+      data: {
+        restaurant,
+        branches,
+        staff
+      }
+    });
+  } catch (error) {
+    console.error('Get restaurant error:', error);
+    res.status(500).json({ 
+      success: false,
+      message: 'Internal server error' 
+    });
+  }
+};
+
+// Update restaurant
+const updateRestaurant = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const updateData = req.body;
+    
+    const restaurant = await Restaurant.findByIdAndUpdate(
+      id,
+      updateData,
+      { new: true, runValidators: true }
+    ).populate('masterBranchId');
+    
+    if (!restaurant) {
+      return res.status(404).json({ 
+        success: false,
+        message: 'Restaurant not found' 
+      });
+    }
+    
+    res.json({
+      success: true,
+      message: 'Restaurant updated successfully',
+      data: restaurant
+    });
+  } catch (error) {
+    console.error('Update restaurant error:', error);
+    res.status(500).json({ 
+      success: false,
+      message: 'Internal server error' 
+    });
+  }
+};
+
+// Delete restaurant (soft delete)
+const deleteRestaurant = async (req, res) => {
+  try {
+    const { id } = req.params;
+    
+    const restaurant = await Restaurant.findById(id);
+    if (!restaurant) {
+      return res.status(404).json({ 
+        success: false,
+        message: 'Restaurant not found' 
+      });
+    }
+    
+    // Soft delete
+    restaurant.status = 'inactive';
     await restaurant.save();
     
-    return res.status(200).json({
+    // Soft delete all branches
+    await Branch.updateMany(
+      { restaurantId: id },
+      { status: 'inactive' }
+    );
+    
+    res.json({
       success: true,
-      data: {},
-      message: 'Restaurant soft deleted (marked as inactive)'
+      message: 'Restaurant deleted successfully'
     });
-  }
-
-  // Hard delete
-  await restaurant.deleteOne();
-
-  res.status(200).json({
-    success: true,
-    data: {},
-    message: 'Restaurant permanently deleted'
-  });
-});
-
-// @desc    Upload restaurant image
-// @route   POST /api/v1/restaurants/:id/image
-// @access  Private
-const uploadRestaurantImage = asyncHandler(async (req, res, next) => {
-  const restaurant = await Restaurant.findById(req.params.id);
-
-  if (!restaurant) {
-    return res.status(404).json({
+  } catch (error) {
+    console.error('Delete restaurant error:', error);
+    res.status(500).json({ 
       success: false,
-      error: 'Restaurant not found'
+      message: 'Internal server error' 
     });
   }
+};
 
-  // For now, we'll accept image URL
-  // In production, you'd upload to S3/Cloudinary
-  if (!req.body.imageUrl) {
-    return res.status(400).json({
+// ==================== BRANCH CRUD ====================
+
+// Create branch
+const createBranch = async (req, res) => {
+  try {
+    const { restaurantId } = req.params;
+    const branchData = req.body;
+    
+    // Check if restaurant exists
+    const restaurant = await Restaurant.findById(restaurantId);
+    if (!restaurant) {
+      return res.status(404).json({ 
+        success: false,
+        message: 'Restaurant not found' 
+      });
+    }
+    
+    // Check if branch name already exists
+    const existingBranch = await Branch.findOne({
+      restaurantId,
+      name: branchData.name
+    });
+    if (existingBranch) {
+      return res.status(400).json({ 
+        success: false,
+        message: 'Branch name already exists' 
+      });
+    }
+    
+    // Create branch
+    const branch = new Branch({
+      ...branchData,
+      restaurantId,
+      isMaster: false,
+      status: 'active'
+    });
+    
+    await branch.save();
+    
+    // Create branch admin in user service
+    if (branchData.branchAdmin) {
+      try {
+        const adminData = {
+          email: branchData.branchAdmin.email,
+          password: branchData.branchAdmin.password || 'password123',
+          name: branchData.branchAdmin.name,
+          phone: branchData.branchAdmin.phone,
+          role: 'branch_admin',
+          type: 'branch_admin',
+          restaurantId: restaurantId,
+          branchId: branch._id.toString()
+        };
+        
+        const adminResponse = await axios.post(
+          `${process.env.USER_SERVICE_URL}/api/auth/register`,
+          adminData
+        );
+        
+        if (adminResponse.data.success) {
+          branch.adminId = adminResponse.data.user._id;
+          await branch.save();
+        }
+      } catch (adminError) {
+        console.error('Error creating branch admin:', adminError.message);
+      }
+    }
+    
+    res.status(201).json({
+      success: true,
+      message: 'Branch created successfully',
+      data: branch
+    });
+  } catch (error) {
+    console.error('Create branch error:', error);
+    res.status(500).json({ 
       success: false,
-      error: 'Please provide imageUrl'
+      message: 'Internal server error' 
     });
   }
+};
 
-  restaurant.image = req.body.imageUrl;
-  await restaurant.save();
-
-  res.status(200).json({
-    success: true,
-    data: restaurant
-  });
-});
-
-// @desc    Search restaurants
-// @route   GET /api/v1/restaurants/search
-// @access  Public
-const searchRestaurants = asyncHandler(async (req, res, next) => {
-  const { query } = req.query;
-
-  if (!query) {
-    return res.status(400).json({
+// Get all branches for a restaurant
+const getBranches = async (req, res) => {
+  try {
+    const { restaurantId } = req.params;
+    
+    const branches = await Branch.find({ 
+      restaurantId,
+      status: { $ne: 'inactive' }
+    })
+      .populate('adminId', 'name email phone')
+      .sort({ isMaster: -1, createdAt: 1 });
+    
+    res.json({
+      success: true,
+      data: branches
+    });
+  } catch (error) {
+    console.error('Get branches error:', error);
+    res.status(500).json({ 
       success: false,
-      error: 'Please provide search query'
+      message: 'Internal server error' 
     });
   }
+};
 
-  const restaurants = await Restaurant.find({
-    $or: [
-      { name: { $regex: query, $options: 'i' } },
-      { location: { $regex: query, $options: 'i' } },
-      { description: { $regex: query, $options: 'i' } },
-      { cuisineType: { $in: [new RegExp(query, 'i')] } }
-    ],
-    isActive: true
-  }).limit(20);
+// Get branch by ID
+const getBranchById = async (req, res) => {
+  try {
+    const { id } = req.params;
+    
+    const branch = await Branch.findById(id)
+      .populate('adminId', 'name email phone');
+    
+    if (!branch) {
+      return res.status(404).json({ 
+        success: false,
+        message: 'Branch not found' 
+      });
+    }
+    
+    // Get staff for this branch
+    const staff = await Staff.find({ 
+      branchId: id,
+      status: { $ne: 'inactive' }
+    });
+    
+    res.json({
+      success: true,
+      data: {
+        branch,
+        staff
+      }
+    });
+  } catch (error) {
+    console.error('Get branch error:', error);
+    res.status(500).json({ 
+      success: false,
+      message: 'Internal server error' 
+    });
+  }
+};
 
-  res.status(200).json({
-    success: true,
-    count: restaurants.length,
-    data: restaurants
-  });
-});
+// Update branch
+const updateBranch = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const updateData = req.body;
+    
+    const branch = await Branch.findByIdAndUpdate(
+      id,
+      updateData,
+      { new: true, runValidators: true }
+    ).populate('adminId', 'name email phone');
+    
+    if (!branch) {
+      return res.status(404).json({ 
+        success: false,
+        message: 'Branch not found' 
+      });
+    }
+    
+    res.json({
+      success: true,
+      message: 'Branch updated successfully',
+      data: branch
+    });
+  } catch (error) {
+    console.error('Update branch error:', error);
+    res.status(500).json({ 
+      success: false,
+      message: 'Internal server error' 
+    });
+  }
+};
+
+// Delete branch
+const deleteBranch = async (req, res) => {
+  try {
+    const { id } = req.params;
+    
+    const branch = await Branch.findById(id);
+    if (!branch) {
+      return res.status(404).json({ 
+        success: false,
+        message: 'Branch not found' 
+      });
+    }
+    
+    // Check if it's master branch
+    if (branch.isMaster) {
+      return res.status(400).json({ 
+        success: false,
+        message: 'Cannot delete master branch. Please promote another branch first.' 
+      });
+    }
+    
+    // Soft delete
+    branch.status = 'inactive';
+    await branch.save();
+    
+    res.json({
+      success: true,
+      message: 'Branch deleted successfully'
+    });
+  } catch (error) {
+    console.error('Delete branch error:', error);
+    res.status(500).json({ 
+      success: false,
+      message: 'Internal server error' 
+    });
+  }
+};
+
+// Promote branch to master
+const promoteToMaster = async (req, res) => {
+  try {
+    const { id } = req.params;
+    
+    const branch = await Branch.findById(id);
+    if (!branch) {
+      return res.status(404).json({ 
+        success: false,
+        message: 'Branch not found' 
+      });
+    }
+    
+    // Demote current master
+    await Branch.updateMany(
+      { restaurantId: branch.restaurantId, isMaster: true },
+      { isMaster: false }
+    );
+    
+    // Promote new master
+    branch.isMaster = true;
+    await branch.save();
+    
+    // Update restaurant master branch ID
+    await Restaurant.findByIdAndUpdate(
+      branch.restaurantId,
+      { masterBranchId: branch._id }
+    );
+    
+    res.json({
+      success: true,
+      message: 'Branch promoted to master successfully',
+      data: branch
+    });
+  } catch (error) {
+    console.error('Promote branch error:', error);
+    res.status(500).json({ 
+      success: false,
+      message: 'Internal server error' 
+    });
+  }
+};
+
+// ==================== STAFF CRUD ====================
+
+// Add staff to branch
+const addStaff = async (req, res) => {
+  try {
+    const { branchId } = req.params;
+    const staffData = req.body;
+    
+    // Check if branch exists
+    const branch = await Branch.findById(branchId);
+    if (!branch) {
+      return res.status(404).json({ 
+        success: false,
+        message: 'Branch not found' 
+      });
+    }
+    
+    // Check if staff email exists
+    const existingStaff = await Staff.findOne({ email: staffData.email });
+    if (existingStaff) {
+      return res.status(400).json({ 
+        success: false,
+        message: 'Staff email already exists' 
+      });
+    }
+    
+    // Create staff
+    const staff = new Staff({
+      ...staffData,
+      branchId,
+      restaurantId: branch.restaurantId,
+      status: staffData.status || 'active'
+    });
+    
+    await staff.save();
+    
+    // Create user account for staff
+    try {
+      const userData = {
+        email: staffData.email,
+        password: staffData.password || 'staff123',
+        name: staffData.name,
+        phone: staffData.phone,
+        role: staffData.role,
+        type: 'staff',
+        restaurantId: branch.restaurantId.toString(),
+        branchId: branchId,
+        staffId: staff._id.toString()
+      };
+      
+      const userResponse = await axios.post(
+        `${process.env.USER_SERVICE_URL}/api/auth/register`,
+        userData
+      );
+      
+      if (userResponse.data.success) {
+        staff.userId = userResponse.data.user._id;
+        await staff.save();
+      }
+    } catch (userError) {
+      console.error('Error creating staff user:', userError.message);
+    }
+    
+    res.status(201).json({
+      success: true,
+      message: 'Staff added successfully',
+      data: staff
+    });
+  } catch (error) {
+    console.error('Add staff error:', error);
+    res.status(500).json({ 
+      success: false,
+      message: 'Internal server error' 
+    });
+  }
+};
+
+// Get staff for branch
+const getStaff = async (req, res) => {
+  try {
+    const { branchId } = req.params;
+    
+    const staff = await Staff.find({ 
+      branchId,
+      status: { $ne: 'inactive' }
+    }).sort({ createdAt: -1 });
+    
+    res.json({
+      success: true,
+      data: staff
+    });
+  } catch (error) {
+    console.error('Get staff error:', error);
+    res.status(500).json({ 
+      success: false,
+      message: 'Internal server error' 
+    });
+  }
+};
+
+// Update staff
+const updateStaff = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const updateData = req.body;
+    
+    const staff = await Staff.findByIdAndUpdate(
+      id,
+      updateData,
+      { new: true, runValidators: true }
+    );
+    
+    if (!staff) {
+      return res.status(404).json({ 
+        success: false,
+        message: 'Staff not found' 
+      });
+    }
+    
+    res.json({
+      success: true,
+      message: 'Staff updated successfully',
+      data: staff
+    });
+  } catch (error) {
+    console.error('Update staff error:', error);
+    res.status(500).json({ 
+      success: false,
+      message: 'Internal server error' 
+    });
+  }
+};
+
+// Delete staff
+const deleteStaff = async (req, res) => {
+  try {
+    const { id } = req.params;
+    
+    const staff = await Staff.findByIdAndUpdate(
+      id,
+      { status: 'inactive' },
+      { new: true }
+    );
+    
+    if (!staff) {
+      return res.status(404).json({ 
+        success: false,
+        message: 'Staff not found' 
+      });
+    }
+    
+    res.json({
+      success: true,
+      message: 'Staff deleted successfully'
+    });
+  } catch (error) {
+    console.error('Delete staff error:', error);
+    res.status(500).json({ 
+      success: false,
+      message: 'Internal server error' 
+    });
+  }
+};
 
 module.exports = {
-  getRestaurants,
-  getRestaurant,
   createRestaurant,
+  getRestaurants,
+  getRestaurantById,
   updateRestaurant,
   deleteRestaurant,
-  uploadRestaurantImage,
-  searchRestaurants
+  createBranch,
+  getBranches,
+  getBranchById,
+  updateBranch,
+  deleteBranch,
+  promoteToMaster,
+  addStaff,
+  getStaff,
+  updateStaff,
+  deleteStaff
 };

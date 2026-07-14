@@ -1,30 +1,44 @@
 const express = require('express');
 const {
-  getRestaurants,
-  getRestaurant,
   createRestaurant,
+  getRestaurants,
+  getRestaurantById,
   updateRestaurant,
   deleteRestaurant,
-  uploadRestaurantImage,
-  searchRestaurants
-} = require('../controllers/restaurantController');
+  createBranch,
+  getBranches,
+  getBranchById,
+  updateBranch,
+  deleteBranch,
+  promoteToMaster,
+  addStaff,
+  getStaff,
+  updateStaff,
+  deleteStaff
+} = require('../controllers/restaurantController.js');
+const { authMiddleware } = require('../middleware/auth.js');
 
 const router = express.Router();
 
-// Public routes
-router.route('/')
-  .get(getRestaurants)
-  .post(createRestaurant);
+// ==================== RESTAURANT ROUTES ====================
+router.post('/restaurants', authMiddleware, createRestaurant);
+router.get('/restaurants', authMiddleware, getRestaurants);
+router.get('/restaurants/:id', authMiddleware, getRestaurantById);
+router.put('/restaurants/:id', authMiddleware, updateRestaurant);
+router.delete('/restaurants/:id', authMiddleware, deleteRestaurant);
 
-router.route('/search')
-  .get(searchRestaurants);
+// ==================== BRANCH ROUTES ====================
+router.post('/restaurants/:restaurantId/branches', authMiddleware, createBranch);
+router.get('/restaurants/:restaurantId/branches', authMiddleware, getBranches);
+router.get('/branches/:id', authMiddleware, getBranchById);
+router.put('/branches/:id', authMiddleware, updateBranch);
+router.delete('/branches/:id', authMiddleware, deleteBranch);
+router.put('/branches/:id/promote', authMiddleware, promoteToMaster);
 
-router.route('/:id')
-  .get(getRestaurant)
-  .put(updateRestaurant)
-  .delete(deleteRestaurant);
-
-router.route('/:id/image')
-  .post(uploadRestaurantImage);
+// ==================== STAFF ROUTES ====================
+router.post('/branches/:branchId/staff', authMiddleware, addStaff);
+router.get('/branches/:branchId/staff', authMiddleware, getStaff);
+router.put('/staff/:id', authMiddleware, updateStaff);
+router.delete('/staff/:id', authMiddleware, deleteStaff);
 
 module.exports = router;
