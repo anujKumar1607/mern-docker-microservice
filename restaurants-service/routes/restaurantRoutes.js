@@ -6,6 +6,7 @@ const {
   updateRestaurant,
   deleteRestaurant,
   createBranch,
+  getAllBranches,
   getBranches,
   getBranchById,
   updateBranch,
@@ -29,6 +30,7 @@ router.delete('/restaurants/:id', authMiddleware, deleteRestaurant);
 
 // ==================== BRANCH ROUTES ====================
 router.post('/restaurants/:restaurantId/branches', authMiddleware, createBranch);
+router.get('/branches', authMiddleware, getAllBranches);
 router.get('/restaurants/:restaurantId/branches', authMiddleware, getBranches);
 router.get('/branches/:id', authMiddleware, getBranchById);
 router.put('/branches/:id', authMiddleware, updateBranch);

@@ -15,7 +15,18 @@ const RESTAURANT_SERVICE_URL = process.env.RESTAURANT_SERVICE_URL || 'http://res
 console.log(`🔗 User Service: ${USER_SERVICE_URL}`);
 
 // Middleware
-app.use(cors({ origin: '*' }));
+const corsOptions = {
+  origin: [
+    'http://localhost:5000',    // React dev server
+    'http://localhost:3000',    // Gateway itself
+    'https://yourdomain.com'    // Production
+  ],
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With']
+};
+
+app.use(cors(corsOptions));
 app.use(express.json());
 
 // Logging
@@ -124,6 +135,7 @@ app.all('/api/restaurants/*', async (req, res) => {
       method: req.method,
       url: targetUrl,
       data: req.body,
+      params: req.query, // IMPORTANT: Pass query parameters
       headers: {
         'Content-Type': 'application/json',
         'Authorization': req.headers.authorization || '',
@@ -164,6 +176,7 @@ app.all('/api/restaurants', async (req, res) => {
       method: req.method,
       url: targetUrl,
       data: req.body,
+      params: req.query, // IMPORTANT: Pass query parameters
       headers: {
         'Content-Type': 'application/json',
         'Authorization': req.headers.authorization || '',
@@ -175,6 +188,91 @@ app.all('/api/restaurants', async (req, res) => {
     res.status(response.status).json(response.data);
   } catch (error) {
     console.error('❌ Restaurant Proxy Error:', error.message);
+    
+    if (error.response) {
+      res.status(error.response.status).json(error.response.data);
+    } else if (error.code === 'ECONNREFUSED') {
+      res.status(503).json({
+        success: false,
+        message: 'Restaurant service is not running on port 5003'
+      });
+    } else {
+      res.status(500).json({
+        success: false,
+        message: 'Proxy error',
+        error: error.message
+      });
+    }
+  }
+});
+
+// =============================================
+// RESTAURANT SERVICE PROXY - FIXED
+// =============================================
+
+// Handle routes like /api/branches, /api/branches, etc.
+app.all('/api/branches/*', async (req, res) => {
+  try {
+    const originalUrl = req.originalUrl;
+    const targetUrl = `${RESTAURANT_SERVICE_URL}${originalUrl}`;
+    
+    console.log(`🔄 ${req.method} ${originalUrl} -> ${targetUrl}`);
+    
+    const response = await axios({
+      method: req.method,
+      url: targetUrl,
+      data: req.body,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': req.headers.authorization || '',
+        'Accept': 'application/json'
+      },
+      timeout: 30000
+    });
+    
+    res.status(response.status).json(response.data);
+  } catch (error) {
+    console.error('❌ Restaurant Branch Proxy Error:', error.message);
+    
+    if (error.response) {
+      res.status(error.response.status).json(error.response.data);
+    } else if (error.code === 'ECONNREFUSED') {
+      res.status(503).json({
+        success: false,
+        message: 'Restaurant Branch service is not running on port 5003'
+      });
+    } else {
+      res.status(500).json({
+        success: false,
+        message: 'Proxy error',
+        error: error.message
+      });
+    }
+  }
+});
+
+// Handle exact /api/branches (without trailing slash)
+app.all('/api/branches', async (req, res) => {
+  try {
+    // FIXED: Use RESTAURANT_SERVICE_URL, not USER_SERVICE_URL
+    const targetUrl = `${RESTAURANT_SERVICE_URL}/api/branches`;
+    console.log(`🔄 ${req.method} ${req.url} -> ${targetUrl}`);
+    
+    const response = await axios({
+      method: req.method,
+      url: targetUrl,
+      data: req.body,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': req.headers.authorization || '',
+        'Accept': 'application/json'
+      },
+      timeout: 30000
+    });
+    
+    res.status(response.status).json(response.data);
+  } catch (error) {
+    console.error('❌ Restaurant Branch Proxy Error:', error.message);
     
     if (error.response) {
       res.status(error.response.status).json(error.response.data);

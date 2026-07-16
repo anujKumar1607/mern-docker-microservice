@@ -1,6 +1,7 @@
 const Restaurant = require('../models/Restaurant.js');
 const Branch = require('../models/Branch.js');
 const Staff = require('../models/Staff.js');
+// const Order = require('../models/Order.js'); // If you have Order model
 const axios = require('axios');
 
 // ==================== RESTAURANT CRUD ====================
@@ -60,6 +61,7 @@ const createRestaurant = async (req, res) => {
       phone,
       email,
       coordinates,
+      settings,
       isMaster: true,
       status: 'active'
     });
@@ -143,34 +145,85 @@ const createRestaurant = async (req, res) => {
   }
 };
 
-// Get all restaurants
+// Get all restaurants with branches and order counts
 const getRestaurants = async (req, res) => {
   try {
     const { status, search } = req.query;
     
+    console.log('🔍 Search query:', { status, search }); // Debug log
+    
     let query = {};
-    if (status) query.status = status;
-    if (search) {
+    
+    // Status filter
+    if (status) {
+      query.status = status;
+    }
+    
+    // Search filter - properly handle empty/undefined search
+    if (search && search.trim() !== '') {
+      const searchRegex = { $regex: search.trim(), $options: 'i' };
       query.$or = [
-        { name: { $regex: search, $options: 'i' } },
-        { email: { $regex: search, $options: 'i' } }
+        { name: searchRegex },
+        { email: searchRegex },
+        { phone: searchRegex },
+        { address: searchRegex },
+        { city: searchRegex },
+        { state: searchRegex },
+        { zipCode: searchRegex }
       ];
     }
     
+    console.log('📊 MongoDB Query:', JSON.stringify(query, null, 2)); // Debug log
+    
+    // Get restaurants
     const restaurants = await Restaurant.find(query)
       .populate('masterBranchId')
-      .populate('masterAdminId', 'name email phone')
       .sort({ createdAt: -1 });
+    
+    console.log(`📊 Found ${restaurants.length} restaurants`); // Debug log
+    
+    // Get branches and counts for each restaurant
+    const restaurantsWithData = await Promise.all(
+      restaurants.map(async (restaurant) => {
+        const branches = await Branch.find({ 
+          restaurantId: restaurant._id,
+          status: { $ne: 'inactive' } 
+        }).lean();
+        
+        const restaurantObj = restaurant.toObject();
+        restaurantObj.branches = branches;
+        restaurantObj.branchCount = branches.length;
+        restaurantObj.masterBranch = branches.find(b => b.isMaster) || null;
+        
+        // Get order counts if Order model exists
+        // try {
+        //   const Order = require('../models/Order.js');
+        //   if (Order) {
+        //     const orderCount = await Order.countDocuments({ 
+        //       restaurantId: restaurant._id 
+        //     });
+        //     restaurantObj.totalOrders = orderCount;
+        //   }
+        // } catch (error) {
+        //   restaurantObj.totalOrders = 0;
+        // }
+        
+        return restaurantObj;
+      })
+    );
     
     res.json({
       success: true,
-      data: restaurants
+      data: restaurantsWithData,
+      count: restaurantsWithData.length,
+      searchTerm: search || '',
+      query: query // For debugging
     });
   } catch (error) {
     console.error('Get restaurants error:', error);
     res.status(500).json({ 
       success: false,
-      message: 'Internal server error' 
+      message: error.message || 'Internal server error' 
     });
   }
 };
@@ -182,7 +235,6 @@ const getRestaurantById = async (req, res) => {
     
     const restaurant = await Restaurant.findById(id)
       .populate('masterBranchId')
-      .populate('masterAdminId', 'name email phone');
     
     if (!restaurant) {
       return res.status(404).json({ 
@@ -197,11 +249,15 @@ const getRestaurantById = async (req, res) => {
     
     // Get all staff
     const staff = await Staff.find({ restaurantId: id });
+    const restaurantObj = restaurant.toObject();
+    restaurantObj.branches = branches;
+    restaurantObj.branchCount = branches.length;
+    restaurantObj.masterBranch = branches.find(b => b.isMaster) || null;
     
     res.json({
       success: true,
       data: {
-        restaurant,
+        restaurant: restaurantObj,
         branches,
         staff
       }
@@ -215,35 +271,103 @@ const getRestaurantById = async (req, res) => {
   }
 };
 
-// Update restaurant
+// Update restaurant - FIXED
 const updateRestaurant = async (req, res) => {
   try {
     const { id } = req.params;
     const updateData = req.body;
-    
-    const restaurant = await Restaurant.findByIdAndUpdate(
-      id,
-      updateData,
-      { new: true, runValidators: true }
-    ).populate('masterBranchId');
-    
+
+    // Check if restaurant exists
+    const restaurant = await Restaurant.findById(id);
     if (!restaurant) {
-      return res.status(404).json({ 
+      return res.status(404).json({
         success: false,
-        message: 'Restaurant not found' 
+        message: 'Restaurant not found'
       });
     }
+
+    // Check if email is being changed and is unique
+    if (updateData.email && updateData.email !== restaurant.email) {
+      const existingRestaurant = await Restaurant.findOne({ 
+        email: updateData.email,
+        _id: { $ne: id }
+      });
+      if (existingRestaurant) {
+        return res.status(400).json({
+          success: false,
+          message: 'Email already in use by another restaurant'
+        });
+      }
+    }
+
+    // Build update object with proper nested handling
+    const updateObject = {};
     
+    // Handle top-level fields
+    const topLevelFields = ['name', 'email', 'phone', 'address', 'city', 'state', 'country', 'zipCode', 'status'];
+    topLevelFields.forEach(field => {
+      if (updateData[field] !== undefined) {
+        updateObject[field] = updateData[field];
+      }
+    });
+
+    // Handle settings - preserve existing settings and merge
+    if (updateData.settings) {
+      updateObject.settings = {
+        ...restaurant.settings, // Keep existing settings
+        ...updateData.settings  // Override with new settings
+      };
+      
+      // Handle operating hours specifically - deep merge
+      if (updateData.settings.operatingHours) {
+        updateObject.settings.operatingHours = {
+          ...restaurant.settings?.operatingHours, // Keep existing hours
+          ...updateData.settings.operatingHours    // Override with new hours
+        };
+      }
+    }
+
+    // Handle coordinates
+    if (updateData.coordinates) {
+      updateObject.coordinates = {
+        ...restaurant.coordinates,
+        ...updateData.coordinates
+      };
+    }
+
+    // Update restaurant
+    const updatedRestaurant = await Restaurant.findByIdAndUpdate(
+      id,
+      { $set: updateObject },
+      { 
+        new: true, 
+        runValidators: true,
+        // This ensures nested objects are properly merged
+        upsert: false
+      }
+    );
+
+    // Get branches for response
+    const branches = await Branch.find({ 
+      restaurantId: id,
+      status: { $ne: 'inactive' }
+    }).lean();
+
+    const restaurantObj = updatedRestaurant.toObject();
+    restaurantObj.branches = branches;
+    restaurantObj.branchCount = branches.length;
+    restaurantObj.masterBranch = branches.find(b => b.isMaster) || null;
+
     res.json({
       success: true,
       message: 'Restaurant updated successfully',
-      data: restaurant
+      data: restaurantObj
     });
   } catch (error) {
     console.error('Update restaurant error:', error);
-    res.status(500).json({ 
+    res.status(500).json({
       success: false,
-      message: 'Internal server error' 
+      message: error.message || 'Internal server error'
     });
   }
 };
@@ -374,6 +498,37 @@ const getBranches = async (req, res) => {
       restaurantId,
       status: { $ne: 'inactive' }
     })
+      .populate('adminId', 'name email phone')
+      .sort({ isMaster: -1, createdAt: 1 });
+    
+    res.json({
+      success: true,
+      data: branches
+    });
+  } catch (error) {
+    console.error('Get branches error:', error);
+    res.status(500).json({ 
+      success: false,
+      message: 'Internal server error' 
+    });
+  }
+};
+
+// Get Overall Branch
+const getAllBranches = async (req, res) => {
+  try {
+
+    
+    const { status, search } = req.query;
+    let query = {};
+    if (status) query.status = status;
+    if (search) {
+      query.$or = [
+        { name: { $regex: search, $options: 'i' } }
+      ];
+    }
+    
+    const branches = await Branch.find(query)
       .populate('adminId', 'name email phone')
       .sort({ isMaster: -1, createdAt: 1 });
     
@@ -720,5 +875,6 @@ module.exports = {
   addStaff,
   getStaff,
   updateStaff,
-  deleteStaff
+  deleteStaff,
+  getAllBranches
 };
