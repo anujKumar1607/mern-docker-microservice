@@ -6,25 +6,25 @@ const { generateToken, generateRefreshToken } = require('../utils/jwt.js');
 const register = async (req, res) => {
   try {
     const { email, password, name, phone, role, type, restaurantId, branchId } = req.body;
-    
+
     // Check if user exists
     const existingUser = await User.findOne({ email });
     if (existingUser) {
-      return res.status(400).json({ 
+      return res.status(400).json({
         success: false,
-        message: 'Email already registered' 
+        message: 'Email already registered',
       });
     }
-    
+
     // Check if phone exists
     const existingPhone = await User.findOne({ phone });
     if (existingPhone) {
-      return res.status(400).json({ 
+      return res.status(400).json({
         success: false,
-        message: 'Phone number already registered' 
+        message: 'Phone number already registered',
       });
     }
-    
+
     // Create user - password will be hashed by pre-save middleware
     const user = new User({
       email,
@@ -35,49 +35,49 @@ const register = async (req, res) => {
       type: type || 'staff',
       restaurantId,
       branchId,
-      status: 'active'
+      status: 'active',
     });
-    
+
     // Save user - this triggers the pre-save hook
     await user.save();
-    
+
     // Remove password from response
     const userResponse = user.toObject();
     delete userResponse.password;
-    
+
     res.status(201).json({
       success: true,
       message: 'User registered successfully',
-      user: userResponse
+      user: userResponse,
     });
   } catch (error) {
-    console.error('Register error:', error);
-    
+    // console.error('Register error:', error);
+
     // Handle duplicate key error
     if (error.code === 11000) {
       const field = Object.keys(error.keyPattern)[0];
       return res.status(400).json({
         success: false,
-        message: `${field} already exists`
+        message: `${field} already exists`,
       });
     }
-    
+
     // Handle validation errors
     if (error.name === 'ValidationError') {
-      const errors = Object.values(error.errors).map(err => ({
+      const errors = Object.values(error.errors).map((err) => ({
         field: err.path,
-        message: err.message
+        message: err.message,
       }));
       return res.status(400).json({
         success: false,
         message: 'Validation failed',
-        errors
+        errors,
       });
     }
-    
-    res.status(500).json({ 
+
+    res.status(500).json({
       success: false,
-      message: error.message || 'Internal server error' 
+      message: error.message || 'Internal server error',
     });
   }
 };
@@ -86,37 +86,37 @@ const register = async (req, res) => {
 const login = async (req, res) => {
   try {
     const { email, password } = req.body;
-    
+
     // Find user
     const user = await User.findOne({ email });
     if (!user) {
-      return res.status(401).json({ 
+      return res.status(401).json({
         success: false,
-        message: 'User Not found' 
+        message: 'User Not found',
       });
     }
-    
+
     // Check password
     const isPasswordValid = await user.comparePassword(password);
     if (!isPasswordValid) {
-      return res.status(401).json({ 
+      return res.status(401).json({
         success: false,
-        message: 'Invalid credentialssss' 
+        message: 'Invalid credentialssss',
       });
     }
-    
+
     // Check status
     if (user.status !== 'active') {
-      return res.status(403).json({ 
+      return res.status(403).json({
         success: false,
-        message: 'Account is inactive. Please contact support.' 
+        message: 'Account is inactive. Please contact support.',
       });
     }
-    
+
     // Generate tokens
     const token = generateToken(user._id);
     const refreshToken = generateRefreshToken();
-    
+
     // Save session
     const session = new Session({
       userId: user._id,
@@ -124,30 +124,30 @@ const login = async (req, res) => {
       refreshToken,
       deviceInfo: req.headers['user-agent'] || 'Unknown Device',
       ipAddress: req.ip || req.connection.remoteAddress,
-      expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+      expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
     });
     await session.save();
-    
+
     // Update last login
     user.lastLogin = new Date();
     await user.save();
-    
+
     // Remove password from response
     const userResponse = user.toObject();
     delete userResponse.password;
-    
+
     res.json({
       success: true,
       message: 'Login successful',
       user: userResponse,
       accessToken: token,
-      refreshToken: refreshToken
+      refreshToken: refreshToken,
     });
   } catch (error) {
-    console.error('Login error:', error);
-    res.status(500).json({ 
+    // console.error('Login error:', error);
+    res.status(500).json({
       success: false,
-      message: 'Internal server error' 
+      message: 'Internal server error',
     });
   }
 };
@@ -156,20 +156,20 @@ const login = async (req, res) => {
 const logout = async (req, res) => {
   try {
     const token = req.headers.authorization?.split(' ')[1];
-    
+
     if (token) {
       await Session.findOneAndDelete({ token });
     }
-    
+
     res.json({
       success: true,
-      message: 'Logged out successfully'
+      message: 'Logged out successfully',
     });
   } catch (error) {
-    console.error('Logout error:', error);
-    res.status(500).json({ 
+    // console.error('Logout error:', error);
+    res.status(500).json({
       success: false,
-      message: 'Internal server error' 
+      message: 'Internal server error',
     });
   }
 };
@@ -181,23 +181,23 @@ const getProfile = async (req, res) => {
       .select('-password')
       .populate('restaurantId', 'name email')
       .populate('branchId', 'name address');
-    
+
     if (!user) {
-      return res.status(404).json({ 
+      return res.status(404).json({
         success: false,
-        message: 'User not found' 
+        message: 'User not found',
       });
     }
-    
+
     res.json({
       success: true,
-      user
+      user,
     });
   } catch (error) {
-    console.error('Get profile error:', error);
-    res.status(500).json({ 
+    // console.error('Get profile error:', error);
+    res.status(500).json({
       success: false,
-      message: 'Internal server error' 
+      message: 'Internal server error',
     });
   }
 };
@@ -206,44 +206,44 @@ const getProfile = async (req, res) => {
 const updateProfile = async (req, res) => {
   try {
     const { name, phone, avatar } = req.body;
-    
+
     // Check if phone is taken by another user
     if (phone) {
-      const existingPhone = await User.findOne({ 
-        phone, 
-        _id: { $ne: req.user._id } 
+      const existingPhone = await User.findOne({
+        phone,
+        _id: { $ne: req.user._id },
       });
       if (existingPhone) {
-        return res.status(400).json({ 
+        return res.status(400).json({
           success: false,
-          message: 'Phone number already in use' 
+          message: 'Phone number already in use',
         });
       }
     }
-    
+
     const user = await User.findByIdAndUpdate(
       req.user._id,
       { name, phone, avatar },
       { new: true, runValidators: true }
     ).select('-password');
-    
+
     if (!user) {
-      return res.status(404).json({ 
+      return res.status(404).json({
         success: false,
-        message: 'User not found' 
+        message: 'User not found',
       });
     }
-    
+
     res.json({
       success: true,
       message: 'Profile updated successfully',
-      user
+      user,
     });
   } catch (error) {
-    console.error('Update profile error:', error);
-    res.status(500).json({ 
+    // console.error('Update profile error:', error);
+    res.status(500).json({
       success: false,
-      message: 'Internal server error' 
+      message: 'Internal server error',
     });
   }
 };
@@ -252,37 +252,37 @@ const updateProfile = async (req, res) => {
 const changePassword = async (req, res) => {
   try {
     const { currentPassword, newPassword } = req.body;
-    
+
     // Validate current password
     const user = await User.findById(req.user._id);
     if (!user) {
-      return res.status(404).json({ 
+      return res.status(404).json({
         success: false,
-        message: 'User not found' 
+        message: 'User not found',
       });
     }
-    
+
     const isPasswordValid = await user.comparePassword(currentPassword);
     if (!isPasswordValid) {
-      return res.status(401).json({ 
+      return res.status(401).json({
         success: false,
-        message: 'Current password is incorrect' 
+        message: 'Current password is incorrect',
       });
     }
-    
+
     // Update password - will be hashed by pre-save middleware
     user.password = newPassword;
     await user.save();
-    
+
     res.json({
       success: true,
-      message: 'Password changed successfully'
+      message: 'Password changed successfully',
     });
   } catch (error) {
-    console.error('Change password error:', error);
-    res.status(500).json({ 
+    //console.error('Change password error:', error);
+    res.status(500).json({
       success: false,
-      message: 'Internal server error' 
+      message: 'Internal server error',
     });
   }
 };
@@ -291,42 +291,42 @@ const changePassword = async (req, res) => {
 const refreshToken = async (req, res) => {
   try {
     const { refreshToken } = req.body;
-    
+
     if (!refreshToken) {
-      return res.status(400).json({ 
+      return res.status(400).json({
         success: false,
-        message: 'Refresh token required' 
+        message: 'Refresh token required',
       });
     }
-    
+
     const session = await Session.findOne({ refreshToken });
     if (!session) {
-      return res.status(401).json({ 
+      return res.status(401).json({
         success: false,
-        message: 'Invalid refresh token' 
+        message: 'Invalid refresh token',
       });
     }
-    
+
     // Generate new tokens
     const newToken = generateToken(session.userId);
     const newRefreshToken = generateRefreshToken();
-    
+
     // Update session
     session.token = newToken;
     session.refreshToken = newRefreshToken;
     session.expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
     await session.save();
-    
+
     res.json({
       success: true,
       accessToken: newToken,
-      refreshToken: newRefreshToken
+      refreshToken: newRefreshToken,
     });
   } catch (error) {
-    console.error('Refresh token error:', error);
-    res.status(500).json({ 
+    // console.error('Refresh token error:', error);
+    res.status(500).json({
       success: false,
-      message: 'Internal server error' 
+      message: 'Internal server error',
     });
   }
 };
@@ -338,5 +338,5 @@ module.exports = {
   getProfile,
   updateProfile,
   changePassword,
-  refreshToken
+  refreshToken,
 };
