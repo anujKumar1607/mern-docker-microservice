@@ -10,7 +10,8 @@ const RestaurantSchema = new mongoose.Schema({
     type: String,
     required: true,
     lowercase: true,
-    trim: true
+    trim: true,
+    unique: true
   },
   phone: {
     type: String,
@@ -72,7 +73,6 @@ const RestaurantSchema = new mongoose.Schema({
 
 // Add indexes
 RestaurantSchema.index({ name: 1 });
-RestaurantSchema.index({ email: 1 }, { unique: true });
 RestaurantSchema.index({ status: 1 });
 
 const Restaurant = mongoose.model('Restaurant', RestaurantSchema);

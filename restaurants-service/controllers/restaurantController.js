@@ -98,7 +98,6 @@ const createRestaurant = async (req, res) => {
         console.error('Error creating master admin:', userError.message);
       }
     }
-
     // Create master branch admin
     if (masterAdminData && masterAdminData.branchAdminData) {
       try {

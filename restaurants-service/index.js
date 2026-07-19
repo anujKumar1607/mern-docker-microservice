@@ -115,3 +115,5 @@ process.on('SIGTERM', async () => {
 });
 
 startServer();
+
+module.exports = app;

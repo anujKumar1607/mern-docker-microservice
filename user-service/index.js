@@ -70,11 +70,8 @@ app.use((err, req, res, next) => {
 
 // Start server
 const PORT = process.env.PORT || 5001;
-const server = app.listen(PORT, () => {
-  console.log(`🚀 Server running on port ${PORT}`);
-  console.log(`📝 Environment: ${process.env.NODE_ENV}`);
-  console.log(`🌐 Health check: http://localhost:${PORT}/health`);
-});
+
+
 
 // Graceful shutdown
 process.on('SIGTERM', () => {
@@ -86,3 +83,13 @@ process.on('SIGTERM', () => {
 });
 
 module.exports = app;
+
+if (process.env.NODE_ENV !== 'test') {
+  const server = app.listen(PORT, () => {
+    console.log(`🚀 Server running on port ${PORT}`);
+    console.log(`📝 Environment: ${process.env.NODE_ENV}`);
+    console.log(`🌐 Health check: http://localhost:${PORT}/health`);
+  });
+}
+
+

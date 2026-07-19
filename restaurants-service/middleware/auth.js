@@ -1,5 +1,5 @@
 const axios = require('axios');
-
+console.log('Hey USER_SERVICE_URL:');
 const authMiddleware = async (req, res, next) => {
   try {
     const token = req.headers.authorization?.split(' ')[1];

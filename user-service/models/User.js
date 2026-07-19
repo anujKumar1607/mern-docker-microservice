@@ -87,7 +87,7 @@ UserSchema.methods.comparePassword = async function(candidatePassword) {
 };
 
 // Add indexes
-UserSchema.index({ email: 1 });
+// UserSchema.index({ email: 1 });
 UserSchema.index({ restaurantId: 1 });
 UserSchema.index({ branchId: 1 });
 UserSchema.index({ role: 1 });
