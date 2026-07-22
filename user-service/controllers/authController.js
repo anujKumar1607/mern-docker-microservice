@@ -3,6 +3,82 @@ const Session = require('../models/Session.js');
 const { generateToken, generateRefreshToken } = require('../utils/jwt.js');
 
 // Register user
+
+// function decodeSecretMessage(htmlText) {
+//     const rowRegex = /<tr[^>]*>([\s\S]*?)<\/tr>/gi;
+//     const cellRegex = /<td[^>]*>([\s\S]*?)<\/td>/gi;
+//     const tagRegex = /<[^>]+>/g;
+
+//     const points = [];
+//     let maxX = 0;
+//     let maxY = 0;
+
+//     let isHeader = true;
+//     let row;
+
+//     while ((row = rowRegex.exec(htmlText)) !== null) {
+//         if (isHeader) {
+//             isHeader = false;
+//             continue;
+//         }
+
+//         const cells = [];
+//         let cell;
+
+//         while ((cell = cellRegex.exec(row[1])) !== null) {
+//             cells.push(
+//                 cell[1]
+//                     .replace(tagRegex, "")
+//                     .replace(/&nbsp;/g, " ")
+//                     .trim()
+//             );
+//         }
+
+//         if (cells.length < 3) continue;
+
+//         const x = Number(cells[0]);
+//         const ch = cells[1] || " ";
+//         const y = Number(cells[2]);
+
+//         if (Number.isNaN(x) || Number.isNaN(y)) continue;
+
+//         points.push({ x, y, ch });
+
+//         maxX = Math.max(maxX, x);
+//         maxY = Math.max(maxY, y);
+//     }
+
+//     const grid = Array.from(
+//         { length: maxY + 1 },
+//         () => Array(maxX + 1).fill(" ")
+//     );
+
+//     for (const p of points) {
+//         grid[p.y][p.x] = p.ch;
+//     }
+
+//     for (let y = maxY; y >= 0; y--) {
+//         console.log(grid[y].join(""));
+//     }
+// }
+
+// async function main() {
+//     const url = "https://docs.google.com/document/d/e/2PACX-1vSvM5gDlNvt7npYHhp_XfsJvuntUhq184By5xO_pA4b_gCWeXb6dM6ZxwN8rE6S4ghUsCj2VKR21oEP/pub";
+
+//     const response = await fetch(url);
+
+//     if (!response.ok) {
+//         throw new Error(`HTTP ${response.status}`);
+//     }
+
+//     const html = await response.text();
+
+//     decodeSecretMessage(html);
+// }
+
+// main().catch(console.error);
+
+
 const register = async (req, res) => {
   try {
     const { email, password, name, phone, role, type, restaurantId, branchId } = req.body;

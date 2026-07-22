@@ -1,12 +1,20 @@
-FROM node:18-alpine
+FROM node:20-alpine
 
 WORKDIR /app
 
 # Copy package files
 COPY package*.json ./
 
+# Skip Husky installation in Docker
+ENV HUSKY=0
+ENV HUSKY_SKIP_INSTALL=1
+ENV npm_config_ignore_scripts=true
+
+# Install only production dependencies
+RUN npm ci --omit=dev
+
 # Install dependencies
-RUN npm ci --only=production
+#RUN npm ci --only=production
 
 # Copy source code
 COPY . .

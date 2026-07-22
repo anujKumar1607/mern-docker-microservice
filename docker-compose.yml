@@ -155,6 +155,27 @@ services:
   #     - kafka
   #   networks:
   #     - admin-network
+  sonarqube:
+    image: sonarqube:community
+    container_name: sonarqube
+    ports:
+      - "9000:9000"
+    environment:
+      - SONAR_ES_BOOTSTRAP_CHECKS_DISABLE=true
+    volumes:
+      - sonarqube_data:/opt/sonarqube/data
+      - sonarqube_logs:/opt/sonarqube/logs
+      - sonarqube_extensions:/opt/sonarqube/extensions
+    # environment:
+    #   KAFKA_BROKERCONNECT: kafka:9092
+    # depends_on:
+    #   - kafka
+    networks:
+      - admin-network
 networks:
   admin-network:
     driver: bridge
+volumes:
+  sonarqube_data:
+  sonarqube_logs:
+  sonarqube_extensions:
